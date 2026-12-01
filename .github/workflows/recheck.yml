@@ -85,3 +85,45 @@ jobs:
           name: proof-replay-bundle
           path: ${{ runner.temp }}/proof-replay-bundle/
           if-no-files-found: error
+      # TEMPORARY: exercise the milestone paths before merging. Remove.
+      - name: "Temporary: milestone acceptance paths"
+        shell: bash
+        run: |
+          set -x
+          python3 .github/scripts/accept.py --trusted . --submission . --target root \
+            --image lefttoprove-verifier --require claim --obligation root.io
+          python3 .github/scripts/accept.py --trusted . --submission . --target cat \
+            --image lefttoprove-verifier --require claim
+          # A submission that drops a milestone main proves is rejected.
+          dropped=$(mktemp -d); git archive HEAD | tar -x -C "$dropped"
+          sed -i 's/^Theorem io_accepted /Theorem io_renamed /' "$dropped/targets/root/Root.v"
+          if python3 .github/scripts/accept.py --trusted . --submission "$dropped" --target root \
+              --image lefttoprove-verifier --require claim --obligation root.io > dropped.log; then
+            cat dropped.log; echo "::error::dropped milestone accepted"; exit 1
+          fi
+          cat dropped.log; grep -q "Not proved: root.io" "$GITHUB_STEP_SUMMARY"
+          # A scope that adds an open milestone keeps the proved one checked.
+          scoped=$(mktemp -d); git archive HEAD | tar -x -C "$scoped"
+          python3 - "$scoped" <<'PY'
+          import json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1]) / "targets" / "root"
+          contract = root / "Contract.v"
+          text = contract.read_text().replace("Definition accepted (root_bytes : list Byte.byte) : Prop :=\n  io root_bytes.",
+              "Definition exit (root_bytes : list Byte.byte) : Prop := root_bytes = [].\n\n"
+              "Definition accepted (root_bytes : list Byte.byte) : Prop :=\n  io root_bytes /\\ exit root_bytes.")
+          assert "exit root_bytes" in text
+          contract.write_text(text)
+          registry = json.loads((root / "milestones.json").read_text())
+          registry["milestones"].append({"id": "root.exit", "title": "t", "summary": "s",
+              "statement": "exit", "theorem": "exit_accepted", "requires": []})
+          (root / "milestones.json").write_text(json.dumps(registry))
+          PY
+          python3 .github/scripts/accept.py --trusted "$scoped" --submission "$scoped" --target root \
+            --image lefttoprove-verifier | tee scoped.log
+          grep -q "root: root.io proved" scoped.log
+          grep -q "root.exit is open" scoped.log
+          # A headline that isn't the conjunction is rejected.
+          sed -i 's/  io root_bytes \/\\ exit root_bytes\./  exit root_bytes \/\\ io root_bytes./' "$scoped/targets/root/Contract.v"
+          if python3 .github/scripts/accept.py --trusted "$scoped" --submission "$scoped" --target root \
+              --image lefttoprove-verifier; then echo "::error::reordered headline accepted"; exit 1; fi
