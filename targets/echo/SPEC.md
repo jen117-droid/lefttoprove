@@ -54,3 +54,5 @@ The [reference traces](fixtures.json) pin the expected output and exit status.
 ## Boundaries
 
 The milestone proves that for every host that answers the argument interface from a fixed operand list and succeeds every write, the returned execution appends exactly the joined operands and an LF to stdout. It doesn't prove that every execution returns, that the operand list can be any list the host likes, or say anything about a host that answers outside the modeled events. All three are open for a later milestone.
+
+<!-- Site badge trigger: validation run for the portfolio page. -->
